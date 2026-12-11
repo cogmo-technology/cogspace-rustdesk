@@ -85,7 +85,7 @@ class _FileManagerPageState extends State<FileManagerPage>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   final _mouseFocusScope = Rx<MouseFocusScope>(MouseFocusScope.none);
 
-  final _dropMaskVisible = false.obs; // TODO impl drop mask
+  final _dropMaskVisible = false.obs;
   final _overlayKeyState = OverlayKeyState();
   final _uniqueKey = UniqueKey();
 
@@ -172,8 +172,8 @@ class _FileManagerPageState extends State<FileManagerPage>
               if (!isWeb)
                 Flexible(
                     flex: 3,
-                    child: dropArea(FileManagerView(
-                        model.localController, _ffi, _mouseFocusScope))),
+                    child: FileManagerView(
+                        model.localController, _ffi, _mouseFocusScope)),
               Flexible(
                   flex: 3,
                   child: dropArea(FileManagerView(
@@ -186,17 +186,40 @@ class _FileManagerPageState extends State<FileManagerPage>
     ]);
   }
 
+  bool get isSelectedTab {
+    final state = widget.tabController?.state.value;
+    return state == null ||
+        (state.selected >= 0 &&
+            state.selected < state.tabs.length &&
+            state.tabs[state.selected].key == widget.id);
+  }
+
   Widget dropArea(FileManagerView fileView) {
-    return DropTarget(
-        onDragDone: (detail) =>
-            handleDragDone(detail, fileView.controller.isLocal),
-        onDragEntered: (enter) {
-          _dropMaskVisible.value = true;
-        },
-        onDragExited: (exit) {
-          _dropMaskVisible.value = false;
-        },
-        child: fileView);
+    if (isWeb) return fileView;
+    return Obx(() {
+      final canDrop = isSelectedTab &&
+          model.remoteController.directory.value.path.isNotEmpty;
+      return DropTarget(
+        enable: canDrop,
+        onDragDone: handleDragDone,
+        onDragEntered: (_) => _dropMaskVisible.value = true,
+        onDragExited: (_) => _dropMaskVisible.value = false,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            fileView,
+            if (canDrop && _dropMaskVisible.value)
+              IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: MyTheme.accent, width: 2),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    });
   }
 
   Widget generateCard(Widget child) {
@@ -402,21 +425,23 @@ class _FileManagerPageState extends State<FileManagerPage>
     );
   }
 
-  void handleDragDone(DropDoneDetails details, bool isLocal) {
-    if (isLocal) {
-      // ignore local
-      return;
+  Future<void> handleDragDone(DropDoneDetails details) async {
+    _dropMaskVisible.value = false;
+    final destination = model.remoteController.directoryData();
+    if (!isSelectedTab || destination.directory.path.isEmpty) return;
+    final sessionId = model.sessionId;
+    try {
+      final items = await SelectedItems.fromLocalPaths(
+          details.files.map((file) => file.path));
+      if (mounted &&
+          isSelectedTab &&
+          model.sessionId == sessionId &&
+          items.items.isNotEmpty) {
+        await model.localController.sendFiles(items, destination);
+      }
+    } on FileSystemException catch (error) {
+      if (mounted) showToast(error.toString());
     }
-    final items = SelectedItems(isLocal: false);
-    for (var file in details.files) {
-      final f = File(file.path);
-      items.add(Entry()
-        ..path = file.path
-        ..name = file.name
-        ..size = FileSystemEntity.isDirectorySync(f.path) ? 0 : f.lengthSync());
-    }
-    final otherSideData = model.localController.directoryData();
-    model.remoteController.sendFiles(items, otherSideData);
   }
 }
 

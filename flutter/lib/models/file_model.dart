@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
@@ -654,8 +655,7 @@ class FileController {
       final jobID = jobController.addTransferJob(from, isRemoteToLocal);
       // Keep this check before PathUtil.join: Rust does not receive the selected
       // root separately, and Web transfers bypass Rust validation.
-      if (isRemoteToLocal &&
-          !DownloadPaths.validName(from.name, windows: isWindows)) {
+      if (!DownloadPaths.validName(from.name, windows: isWindows)) {
         jobController.jobError({
           'id': '$jobID',
           'file_num': '0',
@@ -696,36 +696,27 @@ class FileController {
       return;
     }
 
-    final List<Entry> entrys = items.items.toList();
-    var isRemote = isLocal == true ? true : false;
-
-    await Future.forEach(entrys, (Entry item) async {
-      if (!item.isDirectory) {
-        return;
-      }
-
-      final List<String> paths = [];
-
-      final emptyDirs =
-          await fileFetcher.readEmptyDirs(item.path, isLocal, showHidden);
-
-      if (emptyDirs.isEmpty) {
-        return;
-      } else {
-        for (var dir in emptyDirs) {
-          paths.add(dir.path);
+    for (final (entry, jobID) in transferJobs) {
+      if (!entry.isDirectory) continue;
+      try {
+        final emptyDirs =
+            await fileFetcher.readEmptyDirs(entry.path, true, showHidden);
+        final remoteRoot = PathUtil.join(toPath, entry.name, isWindows);
+        final remoteDirs = emptyDirs.map((dir) => DownloadPaths.mapDirectory(
+            entry.path, dir.path, remoteRoot,
+            remoteWindows: options.value.isWindows, localWindows: isWindows));
+        for (final dir in remoteDirs.toList()) {
+          await createDirWithRemote(dir, true);
         }
+      } on FormatException catch (err) {
+        await bind.sessionCancelJob(sessionId: sessionId, actId: jobID);
+        jobController.jobError({
+          'id': '$jobID',
+          'file_num': '0',
+          'err': err.message,
+        });
       }
-
-      final dirs = paths.map((path) {
-        return PathUtil.getOtherSidePath(directory.value.path, path,
-            options.value.isWindows, toPath, isWindows);
-      });
-
-      for (var dir in dirs) {
-        createDirWithRemote(dir, isRemote);
-      }
-    });
+    }
   }
 
   Future<void> _downloadEmptyDirectories(
@@ -1968,24 +1959,6 @@ class PathUtil {
   static final windowsContext = path.Context(style: path.Style.windows);
   static final posixContext = path.Context(style: path.Style.posix);
 
-  static String getOtherSidePath(String mainRootPath, String mainPath,
-      bool isMainWindows, String otherRootPath, bool isOtherWindows) {
-    final mainPathUtil = isMainWindows ? windowsContext : posixContext;
-    final relativePath = mainPathUtil.relative(mainPath, from: mainRootPath);
-
-    final names = mainPathUtil.split(relativePath);
-
-    final otherPathUtil = isOtherWindows ? windowsContext : posixContext;
-
-    String path = otherRootPath;
-
-    for (var name in names) {
-      path = otherPathUtil.join(path, name);
-    }
-
-    return path;
-  }
-
   static String join(String path1, String path2, bool isWindows) {
     final pathUtil = isWindows ? windowsContext : posixContext;
     return pathUtil.join(path1, path2);
@@ -2035,6 +2008,24 @@ class SelectedItems {
   final items = RxList<Entry>.empty(growable: true);
 
   SelectedItems({required this.isLocal});
+
+  static Future<SelectedItems> fromLocalPaths(Iterable<String> paths) async {
+    final selection = SelectedItems(isLocal: true);
+    for (final localPath in paths.toSet()) {
+      final stat = await FileStat.stat(localPath);
+      final isDirectory = stat.type == FileSystemEntityType.directory;
+      if (!isDirectory && stat.type != FileSystemEntityType.file) {
+        throw FileSystemException('Unable to read dropped file', localPath);
+      }
+      final entry = Entry()
+        ..path = localPath
+        ..name = path.basename(localPath)
+        ..size = isDirectory ? 0 : stat.size;
+      if (isDirectory) entry.entryType = 0;
+      selection.add(entry);
+    }
+    return selection;
+  }
 
   void add(Entry e) {
     if (e.isDrive) return;

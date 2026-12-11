@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/models/file_model.dart';
@@ -72,6 +73,44 @@ class _FileBinding extends Fake implements RustdeskImpl {
       '${++_jobId}';
 }
 
+class _UploadBinding extends _FileBinding {
+  final uploads = <(String, String, bool, bool)>[];
+  final directories = <(String, bool)>[];
+
+  @override
+  Future<void> sessionSendFiles(
+      {required UuidValue sessionId,
+      required int actId,
+      required String path,
+      required String to,
+      required int fileNum,
+      required bool includeHidden,
+      required bool isRemote,
+      required bool isDir,
+      dynamic hint}) async {
+    uploads.add((path, to, isRemote, isDir));
+  }
+
+  @override
+  Future<String> sessionReadLocalEmptyDirsRecursiveSync(
+      {required UuidValue sessionId,
+      required String path,
+      required bool includeHidden,
+      dynamic hint}) async {
+    return jsonEncode([jsonDecode(_directoryJson('$path/empty'))]);
+  }
+
+  @override
+  Future<void> sessionCreateDir(
+      {required UuidValue sessionId,
+      required int actId,
+      required String path,
+      required bool isRemote,
+      dynamic hint}) async {
+    directories.add((path, isRemote));
+  }
+}
+
 class _DeletingController extends FileController {
   final confirmations = <String>[];
 
@@ -108,6 +147,33 @@ class _DeletingController extends FileController {
 }
 
 void main() {
+  test('dropping files and folders uploads them into the remote folder',
+      () async {
+    final temp = await Directory.systemTemp.createTemp('rustdesk-drop-');
+    addTearDown(() => temp.delete(recursive: true));
+    final file = await File('${temp.path}/ação.txt').writeAsString('text');
+    final folder = await Directory('${temp.path}/folder').create();
+    final binding = _UploadBinding();
+    platformFFI.setBindingForTesting(binding);
+    final ffi = _FakeFFI();
+    final model = FileModel(WeakReference(ffi));
+    model.localController.directory.value = _directory('/another/folder');
+    model.localController.options.value.isWindows = Platform.isWindows;
+    model.remoteController.directory.value = _directory(r'C:\Drop');
+    model.remoteController.options.value.isWindows = true;
+
+    final items =
+        await SelectedItems.fromLocalPaths([file.path, folder.path, file.path]);
+    await model.localController
+        .sendFiles(items, model.remoteController.directoryData());
+
+    expect(binding.uploads, [
+      (file.path, r'C:\Drop\ação.txt', false, false),
+      (folder.path, r'C:\Drop\folder', false, true),
+    ]);
+    expect(binding.directories, [(r'C:\Drop\folder\empty', true)]);
+  });
+
   for (final scenario in ['completion', 'reconnect', 'dispatch reconnect']) {
     testWidgets('SAF retry after $scenario', (tester) async {
       const path = '/@rustdesk/tree/grant/root';

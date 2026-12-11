@@ -1,7 +1,7 @@
 use std::{
     collections::{hash_map::RandomState, HashMap, VecDeque},
     hash::BuildHasher,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, RwLock,
@@ -1398,56 +1398,59 @@ impl RendezvousMediator {
     }
 }
 
-fn get_direct_port() -> i32 {
-    let mut port = Config::get_option("direct-access-port")
-        .parse::<i32>()
-        .unwrap_or(0);
-    if port <= 0 {
-        port = RENDEZVOUS_PORT + 2;
+async fn listen_direct_access(
+    bind_address: &str,
+    port: u16,
+) -> ResultType<tokio::net::TcpListener> {
+    if bind_address.is_empty() {
+        return hbb_common::tcp::listen_any(port).await;
     }
-    port
+    let address = bind_address.trim().parse::<IpAddr>()?;
+    if address.is_unspecified() || address.is_multicast() {
+        bail!("Direct access requires a specific unicast IP address");
+    }
+    hbb_common::tcp::new_listener(SocketAddr::new(address, port), false).await
 }
 
 async fn direct_server(server: ServerPtr) {
     let mut listener = None;
-    let mut port = 0;
+    let mut endpoint = None;
     loop {
         let disabled = !option2bool(
             OPTION_DIRECT_SERVER,
             &Config::get_option(OPTION_DIRECT_SERVER),
         ) || option2bool("stop-service", &Config::get_option("stop-service"));
+        let port = Config::get_option(OPTION_DIRECT_ACCESS_PORT)
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0)
+            .unwrap_or((RENDEZVOUS_PORT + 2) as u16);
+        let bind_address = Config::get_option(OPTION_DIRECT_ACCESS_BIND_ADDRESS);
+        let configured_endpoint = (bind_address, port);
+        if (disabled || endpoint.as_ref() != Some(&configured_endpoint)) && listener.is_some() {
+            log::info!("Exit direct access listen");
+            listener = None;
+        }
         if !disabled && listener.is_none() {
-            port = get_direct_port();
-            match hbb_common::tcp::listen_any(port as _).await {
+            match listen_direct_access(&configured_endpoint.0, port).await {
                 Ok(l) => {
+                    log::info!("Direct server listening on: {:?}", l.local_addr());
                     listener = Some(l);
-                    log::info!(
-                        "Direct server listening on: {:?}",
-                        listener.as_ref().map(|l| l.local_addr())
-                    );
+                    endpoint = Some(configured_endpoint);
                 }
                 Err(err) => {
-                    // to-do: pass to ui
-                    log::error!(
-                        "Failed to start direct server on port: {}, error: {}",
+                    hbb_common::throttled_log!(
+                        Duration::from_secs(60),
+                        error,
+                        "Failed to start direct server on address {:?}, port {}: {}",
+                        configured_endpoint.0,
                         port,
                         err
                     );
-                    loop {
-                        if port != get_direct_port() {
-                            break;
-                        }
-                        sleep(1.).await;
-                    }
                 }
             }
         }
         if let Some(l) = listener.as_mut() {
-            if disabled || port != get_direct_port() {
-                log::info!("Exit direct access listen");
-                listener = None;
-                continue;
-            }
             if let Ok(Ok((stream, addr))) = hbb_common::timeout(1000, l.accept()).await {
                 stream.set_nodelay(true).ok();
                 log::info!("direct access from {}", addr);
@@ -1788,12 +1791,24 @@ impl Drop for CheckIfResendPk {
 #[cfg(test)]
 mod tests {
     use super::{
-        connection_meta, mpsc, tokio, wait_for_retry, AnswererSlot, Duration, IceRoute,
-        Instant, IntoTargetAddr, Ordering, PunchHoleSent, RendezvousMediator, RendezvousMessage,
-        CONNECT_TIMEOUT, MANUAL_RESTARTED, MANUAL_RESTART_NOTIFY, MAX_WEBRTC_ANSWERERS,
-        SHOULD_EXIT, TCP_PUNCHES, UDP_PUNCHES,
+        connection_meta, listen_direct_access, mpsc, tokio, wait_for_retry, AnswererSlot, Duration,
+        IceRoute, Instant, IntoTargetAddr, Ordering, PunchHoleSent, RendezvousMediator,
+        RendezvousMessage, CONNECT_TIMEOUT, MANUAL_RESTARTED, MANUAL_RESTART_NOTIFY,
+        MAX_WEBRTC_ANSWERERS, SHOULD_EXIT, TCP_PUNCHES, UDP_PUNCHES,
     };
     use hbb_common::protobuf::Message as _;
+
+    #[tokio::test]
+    async fn direct_access_binds_only_to_the_configured_ip() {
+        let listener = listen_direct_access("127.0.0.1", 0).await.unwrap();
+        assert_eq!(listener.local_addr().unwrap().ip().to_string(), "127.0.0.1");
+    }
+
+    #[tokio::test]
+    async fn invalid_direct_access_address_does_not_listen_on_all_interfaces() {
+        assert!(listen_direct_access("tailscale-host", 0).await.is_err());
+        assert!(listen_direct_access("0.0.0.0", 0).await.is_err());
+    }
 
     #[tokio::test]
     async fn manual_restart_interrupts_retry_wait() {
