@@ -216,7 +216,9 @@ jobs:
 
       - name: Install build runtime
         run: |
-          brew install llvm
+          # Homebrew has no LLVM bottle for this macOS on Intel (it builds it for hours), and the build never uses
+          # Homebrew's LLVM (keg-only): Xcode's clang and libclang do
+          if [ "${{ matrix.job.arch }}" = "aarch64" ]; then brew install llvm; fi
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
           else
