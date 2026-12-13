@@ -22,6 +22,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::SystemTime,
 };
+use unicode_normalization::UnicodeNormalization;
 use utf16string::WString;
 
 const FILE_DESCRIPTOR_SIZE: usize = 592;
@@ -71,7 +72,8 @@ impl LocalFile {
                 description: "clipboard file path must be relative".to_string(),
             });
         }
-        let descriptor_name = descriptor_path.to_string_lossy().into_owned();
+        // macOS hands out decomposed names (NFD), which Windows shows as a letter followed by a loose accent
+        let descriptor_name: String = descriptor_path.to_string_lossy().nfc().collect();
         validate_file_name(&descriptor_name)?;
         if descriptor_name.encode_utf16().count() > MAX_FILE_NAME_CODE_UNITS {
             return Err(Self::descriptor_name_too_long_error());
@@ -439,6 +441,15 @@ mod file_list_test {
             file.as_bin(),
             Err(CliprdrError::InvalidRequest { .. })
         ));
+    }
+
+    #[test]
+    fn sends_composed_file_names() -> Result<(), CliprdrError> {
+        let decomposed = "pasta/Relato\u{301}rio de ac\u{327}a\u{303}o.txt";
+        let name =
+            LocalFile::validated_descriptor_name(Path::new("root"), &Path::new("root").join(decomposed))?;
+        assert_eq!(name, "pasta/Relat\u{f3}rio de a\u{e7}\u{e3}o.txt");
+        Ok(())
     }
 
     #[test]

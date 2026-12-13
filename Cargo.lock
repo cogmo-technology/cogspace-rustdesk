@@ -1295,6 +1295,7 @@ dependencies = [
  "serde 1.0.228",
  "serde_derive",
  "thiserror 1.0.61",
+ "unicode-normalization",
  "utf16string",
  "uuid",
  "x11-clipboard 0.8.1",

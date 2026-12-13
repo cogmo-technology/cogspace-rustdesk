@@ -21,7 +21,8 @@ unix-file-copy-paste = [
 "dep:percent-encoding",
 "dep:utf16string",
 "dep:once_cell",
-"dep:cacao"
+"dep:cacao",
+"dep:unicode-normalization"
 ]
 
 [dependencies]
@@ -39,6 +40,7 @@ libc = {version = "0.2", optional = true}
 dashmap = {version ="5.5", optional = true}
 utf16string = {version = "0.2", optional = true}
 once_cell = {version = "1.18", optional = true}
+unicode-normalization = {version = "0.1", optional = true}
 
 [target.'cfg(target_os = "linux")'.dependencies]
 percent-encoding = {version  ="2.3", optional = true}
