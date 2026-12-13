@@ -2515,7 +2515,15 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+/// The Cogspace app starts this client for one session: its settings (the session password, the address to listen
+/// on, the app name that keeps them apart from an installed RustDesk) come from the parent process.
+const COGSPACE_CONFIG_ENV: &str = "COGSPACE_REMOTE_CONFIG";
+
 pub fn load_custom_client() {
+    if let Ok(config) = std::env::var(COGSPACE_CONFIG_ENV) {
+        apply_custom_client(config.as_bytes());
+        return;
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
@@ -2627,8 +2635,12 @@ pub fn read_custom_client(config: &str) {
         log::error!("Failed to dec custom client config");
         return;
     };
+    apply_custom_client(&data);
+}
+
+fn apply_custom_client(data: &[u8]) {
     let Ok(mut data) =
-        serde_json::from_slice::<std::collections::HashMap<String, serde_json::Value>>(&data)
+        serde_json::from_slice::<std::collections::HashMap<String, serde_json::Value>>(data)
     else {
         log::error!("Failed to parse custom client config");
         return;

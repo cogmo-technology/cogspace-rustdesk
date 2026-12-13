@@ -285,7 +285,9 @@ class ToolbarState {
       ]);
 
       collapse.value = results[0] ?? false;
-      hide.value = results[1] ?? false;
+      // Started by the Cogspace app, whose own bar has the controls: nothing floats over the remote screen
+      hide.value = (results[1] ?? false) ||
+          bind.mainGetHardOption(key: kOptionHideToolbar) == 'Y';
     } finally {
       _isInitializing = false;
       initialized.value = true;
