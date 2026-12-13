@@ -342,6 +342,12 @@ jobs:
           cargo test --locked --release --lib --features "$FEATURES"
           cargo test --locked --release -p clipboard --features unix-file-copy-paste
 
+      # Xcode signs it to run locally with the hardened runtime, under which macOS refuses to load its own
+      # frameworks (each one signed apart). Signed again as one, it runs as it is; the Cogspace release signs
+      # it with the app's certificate.
+      - name: Sign the app as one
+        run: codesign --force --deep --sign - ./flutter/build/macos/Build/Products/Release/RustDesk.app
+
       - name: Pack the app
         # ditto keeps the symbolic links inside the frameworks, which the Cogspace signature needs
         run: ditto -c -k --sequesterRsrc --keepParent ./flutter/build/macos/Build/Products/Release/RustDesk.app RustDesk-macos-${{ matrix.job.arch }}.zip
