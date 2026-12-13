@@ -2522,6 +2522,7 @@ const COGSPACE_CONFIG_ENV: &str = "COGSPACE_REMOTE_CONFIG";
 pub fn load_custom_client() {
     if let Ok(config) = std::env::var(COGSPACE_CONFIG_ENV) {
         apply_custom_client(config.as_bytes());
+        watch_cogspace_app();
         return;
     }
     #[cfg(debug_assertions)]
@@ -2636,6 +2637,40 @@ pub fn read_custom_client(config: &str) {
         return;
     };
     apply_custom_client(&data);
+}
+
+/// Nothing started by the Cogspace app outlives it: not a listening host, nor a remote window.
+fn watch_cogspace_app() {
+    let Some(pid) = std::env::var("COGSPACE_PARENT_PID")
+        .ok()
+        .and_then(|pid| pid.parse::<u32>().ok())
+    else {
+        return;
+    };
+    static WATCH: std::sync::Once = std::sync::Once::new();
+    WATCH.call_once(|| {
+        std::thread::spawn(move || {
+            use hbb_common::sysinfo::System;
+            let mut system = System::new();
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                system.refresh_processes();
+                if system.process((pid as usize).into()).is_none() {
+                    log::info!("The Cogspace app is gone");
+                    std::process::exit(0);
+                }
+            }
+        });
+    });
+}
+
+/// Started by the Cogspace app for one session, which ends with that session.
+pub fn is_cogspace_single_session() -> bool {
+    hbb_common::config::HARD_SETTINGS
+        .read()
+        .unwrap()
+        .get("single-session")
+        .map_or(false, |value| value == "Y")
 }
 
 fn apply_custom_client(data: &[u8]) {

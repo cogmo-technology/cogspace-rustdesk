@@ -1334,6 +1334,20 @@ impl Connection<'_> {
         }
         conn.on_close("End", true).await;
         log::info!("#{} connection loop exited", id);
+        if conn.authorized
+            && crate::common::is_cogspace_single_session()
+            && conn
+                .server
+                .upgrade()
+                .map_or(true, |s| s.read().unwrap().connections.is_empty())
+        {
+            log::info!("The Cogspace session is over");
+            std::thread::spawn(|| {
+                // The last messages to the peer leave first
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                std::process::exit(0);
+            });
+        }
         let close_timeout = if conn.sent_final_message {
             peer_close_timeout(conn.stream, is_kcp, manual_disconnect, conn.authorized)
         } else {
