@@ -475,6 +475,20 @@ pub fn core_main() -> Option<CoreMainAction> {
         } else if args[0] == "--get-id" {
             println!("{}", crate::ipc::get_id());
             return None;
+        } else if args[0] == "--cogspace-view" {
+            // Cogspace: a session shown inside the Cogspace app (cogspace_view.rs)
+            #[cfg(feature = "flutter")]
+            {
+                let id = args.get(1).cloned().unwrap_or_default();
+                let password = args
+                    .iter()
+                    .position(|a| a == "--password")
+                    .and_then(|i| args.get(i + 1).cloned())
+                    .unwrap_or_default();
+                crate::cogspace_view::run(id, password);
+            }
+            #[cfg(not(feature = "flutter"))]
+            return None;
         } else if args[0] == "--set-id" {
             if is_cli_setting_change_disabled() {
                 println!("Settings are disabled!");

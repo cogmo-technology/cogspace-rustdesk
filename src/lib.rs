@@ -41,6 +41,9 @@ mod bridge_generated;
 pub mod flutter;
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 pub mod flutter_ffi;
+// Cogspace: a session without a window, shown inside the Cogspace app
+#[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+pub mod cogspace_view;
 use common::*;
 mod auth_2fa;
 mod trusted_devices;

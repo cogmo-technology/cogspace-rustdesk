@@ -1720,12 +1720,20 @@ impl<T: InvokeUiSession> Remote<T> {
                     if !self.first_frame {
                         self.first_frame = true;
                         log::info!("Received first video frame");
+                        #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+                        crate::cogspace_view::connected();
                         self.handler.close_success();
                         self.handler.adapt_size();
                         self.send_toggle_virtual_display_msg(peer).await;
                         self.send_toggle_privacy_mode_msg(peer).await;
                     }
                     self.video_format = CodecFormat::from(&vf);
+                    // Cogspace: no window here, the app shows the picture (cogspace_view.rs)
+                    #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+                    if crate::cogspace_view::active() {
+                        crate::cogspace_view::frame(&vf);
+                        return true;
+                    }
 
                     let display = vf.display as usize;
                     if !self.video_threads.contains_key(&display) {
@@ -1770,6 +1778,8 @@ impl<T: InvokeUiSession> Remote<T> {
                     .union
                 {
                     Some(login_response::Union::Error(err)) => {
+                        #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+                        crate::cogspace_view::closed(&err);
                         if !self.handler.handle_login_error(&err) {
                             return false;
                         }
@@ -1778,6 +1788,8 @@ impl<T: InvokeUiSession> Remote<T> {
                         let peer_version = pi.version.clone();
                         let peer_platform = pi.platform.clone();
                         self.set_peer_info(&pi);
+                        #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+                        crate::cogspace_view::peer_info(&pi);
                         if self.handler.is_view_camera() {
                             if !self.check_view_camera_support(&peer_version, &peer_platform) {
                                 self.handler.lc.write().unwrap().handle_peer_info(&pi);
@@ -2351,6 +2363,8 @@ impl<T: InvokeUiSession> Remote<T> {
                         }
                     }
                     Some(misc::Union::SwitchDisplay(s)) => {
+                        #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+                        crate::cogspace_view::switch_display(&s);
                         self.handler.handle_peer_switch_display(&s);
                         if let Some(thread) = self.video_threads.get_mut(&(s.display as usize)) {
                             thread.video_sender.send(MediaData::Reset).ok();
@@ -2588,6 +2602,8 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 Some(message::Union::PeerInfo(pi)) => {
+                    #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+                    crate::cogspace_view::peer_info(&pi);
                     self.handler.set_displays(&pi.displays);
                     self.handler.set_platform_additions(&pi.platform_additions);
                 }
