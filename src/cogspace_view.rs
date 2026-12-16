@@ -10,7 +10,8 @@
 //! - to the app, frames of `[u32 length, big endian][u8 kind][payload]`:
 //!   kind 1, video: `[u8 display][u8 codec][u8 key][i64 pts, big endian][encoded data]`
 //!     (codec: 1 vp8, 2 vp9, 3 av1, 4 h264, 5 h265);
-//!   kind 2, JSON: `{"displays":[{x,y,width,height}],"current":n}`, `{"connected":true}`, `{"closed":"<why>"}`.
+//!   kind 2, JSON: `{"displays":[{x,y,width,height}],"current":n}`, `{"connected":true}`, `{"closed":"<why>"}`,
+//!   `{"message":{"type","title","text"}}` (what RustDesk would show in a box).
 //! - from the app, one JSON object per line: `{"t":"mouse",...}`, `{"t":"key",...}`, `{"t":"text","text":...}`,
 //!   `{"t":"refresh","display":n}` (asks for a key frame), `{"t":"close"}`.
 //!
@@ -103,6 +104,11 @@ pub fn switch_display(s: &SwitchDisplay) {
 
 pub fn connected() {
     send_json(json!({ "connected": true }));
+}
+
+/// A message RustDesk would show in a box (an error, a wrong password, a lost connection).
+pub fn message(kind: &str, title: &str, text: &str) {
+    send_json(json!({ "message": { "type": kind, "title": title, "text": text } }));
 }
 
 pub fn closed(why: &str) {
