@@ -5,6 +5,10 @@ name: Cogspace build
 
 on:
   workflow_dispatch:
+    inputs:
+      arm_os:
+        description: "Runner for the macOS arm64 build (macos-26 is often out of capacity)"
+        default: macos-26
   push:
     branches:
       - cogspace
@@ -195,7 +199,7 @@ jobs:
             }
           - {
               target: aarch64-apple-darwin,
-              os: macos-26,
+              os: "${{ inputs.arm_os || 'macos-26' }}",
               extra-build-args: "--screencapturekit",
               arch: aarch64,
               vcpkg-triplet: arm64-osx,
