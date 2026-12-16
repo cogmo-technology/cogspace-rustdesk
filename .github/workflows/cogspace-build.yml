@@ -190,13 +190,7 @@ jobs:
       fail-fast: false
       matrix:
         job:
-          - {
-              target: x86_64-apple-darwin,
-              os: macos-26-intel,
-              extra-build-args: "",
-              arch: x86_64,
-              vcpkg-triplet: x64-osx,
-            }
+          # Apple Silicon only: nobody uses an Intel Mac
           - {
               target: aarch64-apple-darwin,
               os: "${{ inputs.arm_os || 'macos-26' }}",
